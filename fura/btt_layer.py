@@ -376,7 +376,7 @@ def convert_linear_to_btt(
     if btt_rank is None:
         btt_rank = "full"
     parsed_input_factorization = _parse_input_factorization_arg(input_factorization)
-    if forward_impl != "einsum":
+    if forward_impl not in {"einsum", "torch", "triton"}:
         warnings.warn(
             "forward_impl is ignored by the canonical BTTLayer implementation.",
             stacklevel=2,
@@ -504,6 +504,7 @@ def convert_linear_to_btt(
             init_mode=init_mode,
             output_factorization=output_factorization,
             input_factorization=layer_input_factorization,
+            forward_impl="triton" if forward_impl == "triton" else "torch",
         ).to(device=linear.weight.device, dtype=linear.weight.dtype)
 
         btt_layer.init_from_linear_weight(
@@ -664,8 +665,13 @@ class BTTLayer(nn.Module):
         init_mode="default",
         output_factorization=None,
         input_factorization=None,
+        forward_impl="torch",
     ):
         super(BTTLayer, self).__init__()
+
+        if forward_impl not in {"torch", "triton"}:
+            raise ValueError("forward_impl must be 'torch' or 'triton'")
+        self.forward_impl = forward_impl
 
         if num_cores != 2:
             raise NotImplementedError("BTTLayer currently supports only c=2 cores.")
@@ -1028,6 +1034,12 @@ class BTTLayer(nn.Module):
                 f"BTTLayer expected last dim {self.in_features}, got {x.shape[-1]}"
             )
 
+        # Explicit opt-in: scaling activations changes bf16/fp16 rounding.
+        # Keep the canonical path for unsupported layouts and mixed dtypes.
+        if getattr(self, "forward_impl", "torch") == "triton" and self._supports_triton(x):
+            from .triton_blocktt import blocktt_triton
+            return blocktt_triton(x, self.btt_r, self.btt_l, self.btt_s, self.bias)
+
         orig_shape = x.shape
         x = x.reshape(-1, self.n, self.b)  # (B, n, b)
         batch_n = x.shape[0]
@@ -1075,6 +1087,21 @@ class BTTLayer(nn.Module):
             out += self.bias
 
         return out
+
+    def _supports_triton(self, x):
+        if not (x.is_cuda and x.dtype in (torch.float16, torch.bfloat16)
+                and self.m == 1 and not self.lr_act and x.numel() > 0):
+            return False
+        if torch.is_autocast_enabled() and torch.get_autocast_dtype("cuda") != x.dtype:
+            return False
+        tensors = (self.btt_r, self.btt_l, self.btt_s, self.bias)
+        if any(t is not None and (t.device != x.device or t.dtype != x.dtype
+                                  or not t.is_contiguous()) for t in tensors):
+            return False
+        if torch.cuda.get_device_capability(x.device)[0] < 8:
+            return False
+        import importlib.util
+        return importlib.util.find_spec("triton") is not None
 
 
 try:
