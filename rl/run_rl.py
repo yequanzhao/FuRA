@@ -334,6 +334,10 @@ def parse_args(argv=None):
     parser.add_argument("--blocktt-rollout-eager", action="store_true",
                         help="Disable CUDA graphs for native BlockTT rollout")
     parser.add_argument(
+        "--blocktt-forward-impl", choices=["triton", "torch"], default="triton",
+        help="BlockTT training forward/backward; triton falls back to torch when unsupported",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -635,7 +639,7 @@ def validate_mode_specific_flags(args, argv):
             "--decomp-mode", "--blocktt-rank", "--no-train-bias",
             "--blocktt-normalize-after-update",
             "--blocktt-factorize-by-head", "--no-blocktt-factorize-by-head",
-            "--blocktt-rollout", "--blocktt-rollout-eager",
+            "--blocktt-rollout", "--blocktt-rollout-eager", "--blocktt-forward-impl",
             "--convert-mode",
         ],
         "svd": [],
@@ -1689,6 +1693,7 @@ def main(argv=None):
                 "blocktt_factorize_by_head": args.blocktt_factorize_by_head,
                 "blocktt_rollout": args.blocktt_rollout,
                 "blocktt_rollout_eager": args.blocktt_rollout_eager,
+                "blocktt_forward_impl": args.blocktt_forward_impl,
                 "convert_mode": getattr(args, "convert_mode", "svd"),
             }
         )
@@ -1900,6 +1905,7 @@ def main(argv=None):
                 btt_rank=mode_info["blocktt_rank"],
                 decomp_mode=decomp_mode_for_convert,
                 init_mode="default",
+                forward_impl=args.blocktt_forward_impl,
                 include_names=mode_info["target_modules"],
                 skip_names=("lm_head",),
                 lr_act=False,

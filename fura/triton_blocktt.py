@@ -11,9 +11,10 @@ import triton.language as tl
 from torch.autograd.function import once_differentiable
 
 
-@triton.jit
+# Token counts vary per batch; keep them runtime values to avoid recompiling.
+@triton.jit(do_not_specialize=["T"])
 def _project(
-    X, R, S, H, Z, T: tl.constexpr, N: tl.constexpr, B: tl.constexpr,
+    X, R, S, H, Z, T, N: tl.constexpr, B: tl.constexpr,
     K: tl.constexpr, HAS_S: tl.constexpr, SAVE_H: tl.constexpr,
     BT: tl.constexpr, BK: tl.constexpr, BB: tl.constexpr,
     TRANSPOSE_R: tl.constexpr = False,
@@ -49,9 +50,9 @@ def _project(
     tl.store(Z + offsets, z, mask)
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["T"])
 def _scale_backward(
-    DZ, H, S, DH, PARTIAL, T: tl.constexpr, D: tl.constexpr,
+    DZ, H, S, DH, PARTIAL, T, D: tl.constexpr,
     NEED_S: tl.constexpr, BT: tl.constexpr, BD: tl.constexpr,
 ):
     t = tl.program_id(0) * BT + tl.arange(0, BT)
@@ -69,8 +70,8 @@ def _scale_backward(
         tl.store(PARTIAL + tl.program_id(0) * D + d, ds, d < D)
 
 
-@triton.jit
-def _sum_partials(P, S, D: tl.constexpr, ROWS: tl.constexpr,
+@triton.jit(do_not_specialize=["ROWS"])
+def _sum_partials(P, S, D: tl.constexpr, ROWS,
                   BR: tl.constexpr, BD: tl.constexpr):
     d = tl.program_id(0) * BD + tl.arange(0, BD)
     rows = tl.arange(0, BR)

@@ -1,4 +1,4 @@
-# FuRA: Full-Rank Adaptation of LLMs via Lossless Block Tensor-Train Factorization
+# FuRA: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning
 
 This repository contains the reference implementation for **FuRA**, the
 parameter-efficient fine-tuning method introduced in our submission. It

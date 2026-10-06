@@ -5,6 +5,15 @@ __pycache__/
 .eggs/
 *.so
 
+# User
+.worktrees/
+docs/
+tests/
+benchmarks/
+AGENTS.md
+CLAUDE.md
+
+
 # Environments
 .venv/
 .venv-*/

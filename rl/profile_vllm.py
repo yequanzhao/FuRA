@@ -74,9 +74,12 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="0")
     parser.add_argument("--graphs", action="store_true")
+    parser.add_argument("--native-impl", choices=["triton", "torch"], default="triton",
+                        help="Native FuRA projection kernel inside vLLM")
     parser.add_argument("--factorize-by-head", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
     os.environ["CUDA_VISIBLE_DEVICES"] = args.device
+    os.environ["FURA_VLLM_TRITON"] = "1" if args.native_impl == "triton" else "0"
     # Use the same torch sampler for every backend, without optional FlashInfer JIT.
     os.environ["VLLM_USE_FLASHINFER_SAMPLER"] = "0"
     os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]

@@ -31,6 +31,7 @@ class BlockTTProjection(nn.Module):
             value = getattr(layer, name)
             self.register_buffer(name, None if value is None else value.detach().clone())
         self.sync(layer, initial=True)
+        self.use_triton = _triton_enabled(self.btt_r) and self.m == 1
 
     @torch.no_grad()
     def sync(self, layer, initial=False):
@@ -60,6 +61,10 @@ class BlockTTProjection(nn.Module):
         return copied
 
     def forward(self, x):
+        if self.use_triton:
+            # S is already folded into a core, so no activation scale is needed.
+            from .triton_blocktt import blocktt_triton
+            return blocktt_triton(x, self.btt_r, self.btt_l, None, self.bias)
         shape = x.shape[:-1]
         x = x.reshape(-1, self.n, self.b).transpose(0, 1)
         inner = torch.bmm(x, self.btt_r)
@@ -67,6 +72,18 @@ class BlockTTProjection(nn.Module):
         out = torch.bmm(inner.reshape(self.m, -1, self.n * self.rank), self.btt_l)
         out = out.permute(1, 0, 2).reshape(*shape, self.out_features)
         return out if self.bias is None else out + self.bias
+
+
+def _triton_enabled(tensor):
+    """Fused Triton projection for m=1 layouts; FURA_VLLM_TRITON=0 disables it."""
+    if os.environ.get("FURA_VLLM_TRITON", "1") == "0":
+        return False
+    if not (tensor.is_cuda and tensor.dtype in (torch.float16, torch.bfloat16)):
+        return False
+    if torch.cuda.get_device_capability(tensor.device)[0] < 8:
+        return False
+    import importlib.util
+    return importlib.util.find_spec("triton") is not None
 
 
 class PackedBlockTTLinear(nn.Module):

@@ -58,13 +58,13 @@ case "$VARIANT" in
     ;;
 
   fura|blocktt)
-    # Project default (see CLAUDE.md / paper Section 3.1):
+    # Project default (see paper Section 3.1):
     #   blocktt rank=full, decomp_mode=output_one_block,
     #   train_position=small, s_merged_to=keep_trainable.
     LR="${LR:-9e-5}"
     CUDA_VISIBLE_DEVICES="$DEVICE" python run_rl.py \
       --train-mode blocktt \
-      --blocktt-rollout "${BLOCKTT_ROLLOUT:-native}" \
+      --blocktt-rollout "${BLOCKTT_ROLLOUT:-dense}" \
       --blocktt-rank full \
       --decomp-mode output_one_block \
       --train-position small \
