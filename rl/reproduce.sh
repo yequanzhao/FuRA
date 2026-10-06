@@ -64,6 +64,7 @@ case "$VARIANT" in
     LR="${LR:-9e-5}"
     CUDA_VISIBLE_DEVICES="$DEVICE" python run_rl.py \
       --train-mode blocktt \
+      --blocktt-rollout "${BLOCKTT_ROLLOUT:-native}" \
       --blocktt-rank full \
       --decomp-mode output_one_block \
       --train-position small \

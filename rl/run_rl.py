@@ -328,6 +328,12 @@ def parse_args(argv=None):
         help="vLLM GPU memory utilization fraction for local rollout backends (default: 0.4)",
     )
     parser.add_argument(
+        "--blocktt-rollout", choices=["native", "dense"], default="native",
+        help="BlockTT rollout: persistent factors (vLLM 0.11.0) or legacy dense reconstruction",
+    )
+    parser.add_argument("--blocktt-rollout-eager", action="store_true",
+                        help="Disable CUDA graphs for native BlockTT rollout")
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -629,6 +635,7 @@ def validate_mode_specific_flags(args, argv):
             "--decomp-mode", "--blocktt-rank", "--no-train-bias",
             "--blocktt-normalize-after-update",
             "--blocktt-factorize-by-head", "--no-blocktt-factorize-by-head",
+            "--blocktt-rollout", "--blocktt-rollout-eager",
             "--convert-mode",
         ],
         "svd": [],
@@ -1244,7 +1251,8 @@ def build_lora_http_generators(args, model, run_dir):
 
 
 def build_lora_local_generators(args, model):
-    os.environ["VLLM_USE_V1"] = "0"
+    from fura.vllm import configure_native_vllm
+    configure_native_vllm()
     from vllm import LLM, SamplingParams
 
     if not all(hasattr(model, attr) for attr in ("merge_adapter", "unmerge_adapter", "get_base_model")):
@@ -1260,14 +1268,13 @@ def build_lora_local_generators(args, model):
         max_model_len=args.max_model_len,
         max_num_batched_tokens=4096,
         logprobs_mode="processed_logprobs",
+        enable_prefix_caching=False,
+        seed=args.seed,
     )
 
     def generate(prompts: list[str], temperature=0, responses_per_prompt=1):
         weight_tuples = export_lora_merged_weights_for_vllm(model)
-        vllm_internal_model = (
-            vllm_model.llm_engine.model_executor.driver_worker.model_runner.model
-        )
-        vllm_internal_model.load_weights(weight_tuples)
+        vllm_model.apply_model(lambda worker_model: worker_model.load_weights(weight_tuples))
 
         sampling_params = SamplingParams(
             max_tokens=1024,
@@ -1291,7 +1298,10 @@ def build_lora_local_generators(args, model):
 
 
 def build_local_vllm_generators(args, model):
-    os.environ["VLLM_USE_V1"] = "0"
+    if args.train_mode == "blocktt" and args.blocktt_rollout == "native":
+        return build_native_blocktt_generators(args, model)
+    from fura.vllm import configure_native_vllm
+    configure_native_vllm()
     from vllm import LLM, SamplingParams
 
     vllm_model = LLM(
@@ -1301,6 +1311,8 @@ def build_local_vllm_generators(args, model):
         max_model_len=args.max_model_len,
         max_num_batched_tokens=4096,
         logprobs_mode="processed_logprobs",
+        enable_prefix_caching=False,
+        seed=args.seed,
     )
 
     def generate(prompts: list[str], temperature=0, responses_per_prompt=1):
@@ -1309,10 +1321,7 @@ def build_local_vllm_generators(args, model):
         else:
             weight_tuples = [(name, param) for name, param in model.named_parameters()]
 
-        vllm_internal_model = (
-            vllm_model.llm_engine.model_executor.driver_worker.model_runner.model
-        )
-        vllm_internal_model.load_weights(weight_tuples)
+        vllm_model.apply_model(lambda worker_model: worker_model.load_weights(weight_tuples))
 
         sampling_params = SamplingParams(
             max_tokens=1024,
@@ -1333,6 +1342,36 @@ def build_local_vllm_generators(args, model):
         return generate(prompts, temperature=0, responses_per_prompt=1)
 
     return generate_for_train, generate_for_eval, vllm_model
+
+
+def build_native_blocktt_generators(args, model):
+    from fura.vllm import create_blocktt_llm
+
+    if getattr(args, "calib_mode", "none") != "none":
+        raise ValueError("Calibrated BTT requires --blocktt-rollout dense")
+    llm = create_blocktt_llm(
+        model, eager=args.blocktt_rollout_eager, model=args.model_id,
+        dtype=str(next(model.parameters()).dtype).removeprefix("torch."),
+        gpu_memory_utilization=args.gpu_memory_utilization,
+        max_model_len=args.max_model_len, max_num_batched_tokens=4096,
+        logprobs_mode="processed_logprobs",
+        seed=args.seed,
+    )
+    from vllm import SamplingParams
+    rollout = llm._fura_rollout
+
+    def generate(prompts, temperature, n):
+        rollout.sync()
+        outputs = llm.generate(prompts, SamplingParams(max_tokens=1024, temperature=temperature, n=n))
+        return [o.text for output in outputs for o in output.outputs]
+
+    def generate_for_train(prompts, _step):
+        return generate(prompts, 1, args.group_size)
+
+    def generate_for_eval(prompts, _step):
+        return generate(prompts, 0, 1)
+
+    return generate_for_train, generate_for_eval, llm
 
 
 def validate_trainable_params(trainable_params):
@@ -1648,6 +1687,8 @@ def main(argv=None):
                 "train_bias": train_bias,
                 "blocktt_normalize_after_update": args.blocktt_normalize_after_update,
                 "blocktt_factorize_by_head": args.blocktt_factorize_by_head,
+                "blocktt_rollout": args.blocktt_rollout,
+                "blocktt_rollout_eager": args.blocktt_rollout_eager,
                 "convert_mode": getattr(args, "convert_mode", "svd"),
             }
         )
@@ -2261,21 +2302,18 @@ def main(argv=None):
         try:
             if in_process_llm is not None:
                 # Reuse the in-memory model + existing vLLM via hot-swap.
-                if args.train_mode in {"blocktt", "svd"}:
+                if hasattr(in_process_llm, "_fura_rollout"):
+                    in_process_llm._fura_rollout.sync()
+                    weight_tuples = None
+                elif args.train_mode in {"blocktt", "svd"}:
                     weight_tuples = export_weights_for_vllm(model)
                 elif args.train_mode in {"lora", "lora_full", "dora", "pissa", "milora", "randlora"}:
                     weight_tuples = export_lora_merged_weights_for_vllm(model)
-                    in_process_llm.llm_engine.model_executor.driver_worker.model_runner.model.load_weights(
-                        weight_tuples
-                    )
-                    weight_tuples = None  # already loaded
                 else:
                     weight_tuples = [(n, p) for n, p in model.named_parameters()]
 
                 if weight_tuples is not None:
-                    in_process_llm.llm_engine.model_executor.driver_worker.model_runner.model.load_weights(
-                        weight_tuples
-                    )
+                    in_process_llm.apply_model(lambda worker_model: worker_model.load_weights(weight_tuples))
 
                 results = _math_verify_eval(
                     model=None,
