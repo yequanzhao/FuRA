@@ -227,6 +227,11 @@ The four config knobs to remember are `decomp_mode`, `train_position`,
 `s_merged_to`, and `rank`. Their semantics, gradient analysis, and design
 rationale live in §3–§4 of the paper.
 
+For an optional Triton backend for linear `output_one_block` FuRA, pass
+`forward_impl="triton"` to `convert_linear_to_btt`. See
+[the kernel design and profiling report](docs/kernel.md) for supported
+configurations, reproducible benchmarks, and BF16/FP16 rounding differences.
+
 ---
 
 ## 7. Notes on this code release
