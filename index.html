@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FuRA: Full-Rank PEFT with Spectral Preconditioning</title>
+<meta name="description" content="FuRA (NeurIPS 2026): full-rank parameter-efficient fine-tuning with spectral preconditioning. Beats Full FT at LoRA-level memory and step time.">
+<meta property="og:title" content="FuRA: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning">
+<meta property="og:description" content="NeurIPS 2026. Freeze the pretrained block-wise SVD basis, train only small cores: full-rank, spectrally preconditioned updates at LoRA cost.">
+<meta property="og:image" content="https://yequanzhao.github.io/FuRA/static/method.png">
+<meta name="theme-color" content="#003660">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]})"></script>
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#f7f8fa; --surface:#fff; --ink:#15202e; --muted:#5b6778; --line:#dde2e9;
+  --navy:#003660; --gold:#c98f00; --gold-soft:#fdf3d6; --link:#0a4f8a; --tag:#eef2f7;
+  --fura:#1f77b4; --lora:#9a9a9a; --full:#d62728;
+  --f-display:"Literata",Georgia,serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e141c; --surface:#151d28; --ink:#e3e8ef; --muted:#9aa6b6; --line:#263244;
+  --navy:#8fb8e6; --gold:#f2c14e; --gold-soft:#2c2614; --link:#8cc0f5; --tag:#1d2735;
+  --fura:#5aa6e0; --lora:#8a94a3; --full:#ef6461; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e141c; --surface:#151d28; --ink:#e3e8ef; --muted:#9aa6b6; --line:#263244;
+  --navy:#8fb8e6; --gold:#f2c14e; --gold-soft:#2c2614; --link:#8cc0f5; --tag:#1d2735;
+  --fura:#5aa6e0; --lora:#8a94a3; --full:#ef6461; color-scheme:dark}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:1rem;line-height:1.65}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:3px}
+img{max-width:100%;height:auto;display:block}
+.wrap{max-width:920px;margin:0 auto;padding:0 16px}
+
+/* header */
+header{background:var(--surface);border-bottom:1px solid var(--line);padding:56px 0 36px;text-align:center}
+.venue{display:inline-block;font-family:var(--f-mono);font-size:.8rem;letter-spacing:.06em;color:var(--navy);background:var(--gold-soft);border:1px solid var(--line);padding:3px 10px;border-radius:4px;margin-bottom:18px}
+h1{font-family:var(--f-display);font-weight:600;font-size:clamp(1.6rem,4.2vw,2.4rem);line-height:1.2;margin:0 auto 22px;max-width:22ch;color:var(--ink);text-wrap:balance}
+h1 .nm{color:var(--navy)}
+.authors{font-size:1.02rem;margin:0 0 6px;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px}
+.authors a{color:var(--ink)}
+.authors sup{color:var(--muted);font-size:.7em}
+.affil{color:var(--muted);font-size:.9rem;margin:0 0 24px}
+.btns{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:7px;font-weight:500;font-size:.92rem;padding:8px 16px;border-radius:999px;background:var(--navy);color:var(--bg)}
+.btn:hover{text-decoration:none;filter:brightness(1.12)}
+.btn svg{width:16px;height:16px}
+.btn.ghost{background:transparent;color:var(--navy);border:1px solid var(--line)}
+
+/* sections */
+main{padding:8px 0 64px}
+section{padding-top:44px}
+h2{font-family:var(--f-display);font-weight:600;font-size:1.5rem;color:var(--navy);margin:0 0 14px}
+h3{font-size:.8rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:26px 0 10px}
+p{margin:0 0 12px}
+.tldr{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:6px;padding:16px 20px;font-size:1.05rem}
+.tldr b:first-child{font-family:var(--f-mono);font-size:.8rem;letter-spacing:.06em;color:var(--gold);margin-right:6px}
+figure{margin:18px 0 6px}
+.fig{background:#fff;border:1px solid var(--line);border-radius:6px;padding:14px}
+figcaption{color:var(--muted);font-size:.88rem;margin-top:8px;line-height:1.5}
+ul.pts{padding-left:1.1em;margin:0 0 12px}
+ul.pts li{margin-bottom:6px}
+.eq{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 12px;overflow-x:auto;margin:14px 0}
+
+/* teaser bars */
+.teaser{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+@media (max-width:640px){.teaser{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.card h4{margin:0 0 10px;font-size:.88rem;font-weight:600}
+.card h4 span{color:var(--muted);font-weight:400}
+.bar{display:grid;grid-template-columns:52px 1fr 48px;align-items:center;gap:8px;font-size:.8rem;margin:5px 0}
+.bar .k{color:var(--muted)}
+.bar .t{display:block;height:12px;background:var(--tag);border-radius:2px;overflow:hidden}
+.bar .f{display:block;height:100%;border-radius:2px}
+.bar .v{font-family:var(--f-mono);text-align:right}
+.bar.me .k,.bar.me .v{color:var(--ink);font-weight:600}
+.legend{font-size:.8rem;color:var(--muted);margin-top:8px}
+
+/* tables */
+.tw{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+thead th{font-weight:600;color:var(--muted);font-size:.78rem;letter-spacing:.03em;background:var(--tag)}
+tbody tr:last-child td{border-bottom:0}
+tr.me td{background:var(--gold-soft);font-weight:600}
+td.best{font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:640px){.grid2{grid-template-columns:1fr}}
+.note{color:var(--muted);font-size:.84rem;margin-top:8px}
+
+pre{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;font-family:var(--f-mono);font-size:.82rem;line-height:1.55;margin:0}
+.copy{position:absolute;top:8px;right:8px;font:500 .75rem var(--f-body);background:var(--tag);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:3px 9px;cursor:pointer}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padding:22px 0 40px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="venue">NeurIPS 2026</div>
+    <h1><span class="nm">FuRA</span>: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning</h1>
+    <p class="authors">
+      <a href="https://yequanzhao.github.io/">Yequan Zhao<sup>1</sup></a>
+      <span>Ruijie Zhang<sup>1</sup></span>
+      <span>Liyan Tan<sup>1</sup></span>
+      <span>Niall Moran<sup>2</sup></span>
+      <span>Tong Qin<sup>2</sup></span>
+      <a href="https://web.ece.ucsb.edu/~zhengzhang/">Zheng Zhang<sup>1</sup></a>
+    </p>
+    <p class="affil"><sup>1</sup>University of California, Santa Barbara &nbsp;·&nbsp; <sup>2</sup>Amazon Lab126</p>
+    <div class="btns">
+      <a class="btn" href="https://arxiv.org/abs/2605.22869"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Paper</a>
+      <a class="btn" href="https://github.com/yequanzhao/FuRA"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>Code</a>
+      <a class="btn ghost" href="#bibtex">BibTeX</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section style="padding-top:32px">
+    <p class="tldr"><b>TL;DR</b>Freeze each layer's pretrained block-wise SVD basis and train only a small core plus singular values. The update stays <b>full-rank</b>, is <b>spectrally preconditioned</b>, and costs the same as <b>LoRA</b> — yet beats Full FT on SFT, math RLVR and VLM tuning.</p>
+
+    <div class="teaser" aria-label="LLaMA-3-8B commonsense SFT: accuracy, step time, memory">
+      <div class="card"><h4>Avg. accuracy ↑ <span>(%)</span></h4>
+        <div class="bar me"><span class="k">FuRA</span><span class="t"><span class="f" style="width:93%;background:var(--fura)"></span></span><span class="v">88.01</span></div>
+        <div class="bar"><span class="k">Full FT</span><span class="t"><span class="f" style="width:89%;background:var(--full)"></span></span><span class="v">86.64</span></div>
+        <div class="bar"><span class="k">LoRA</span><span class="t"><span class="f" style="width:78%;background:var(--lora)"></span></span><span class="v">83.46</span></div>
+      </div>
+      <div class="card"><h4>Step time ↓ <span>(s/step)</span></h4>
+        <div class="bar me"><span class="k">FuRA</span><span class="t"><span class="f" style="width:23%;background:var(--fura)"></span></span><span class="v">0.046</span></div>
+        <div class="bar"><span class="k">Full FT</span><span class="t"><span class="f" style="width:100%;background:var(--full)"></span></span><span class="v">0.201</span></div>
+        <div class="bar"><span class="k">LoRA</span><span class="t"><span class="f" style="width:21%;background:var(--lora)"></span></span><span class="v">0.043</span></div>
+      </div>
+      <div class="card"><h4>Peak memory ↓ <span>(GB)</span></h4>
+        <div class="bar me"><span class="k">FuRA</span><span class="t"><span class="f" style="width:30%;background:var(--fura)"></span></span><span class="v">22.7</span></div>
+        <div class="bar"><span class="k">Full FT</span><span class="t"><span class="f" style="width:100%;background:var(--full)"></span></span><span class="v">76.9</span></div>
+        <div class="bar"><span class="k">LoRA</span><span class="t"><span class="f" style="width:35%;background:var(--lora)"></span></span><span class="v">26.8</span></div>
+      </div>
+    </div>
+    <p class="legend">LLaMA-3-8B, Commonsense-170K SFT, single H100. Accuracy bars span 60–90%.</p>
+  </section>
+
+  <section id="abstract">
+    <h2>Abstract</h2>
+    <p>Both full fine-tuning and LoRA add weight updates without regard to the spectral structure established by pretraining, letting noisy gradients from a small fine-tuning set perturb robust pretrained features. We identify <b>spectral preconditioning</b> as the missing ingredient: reparameterizing each weight through its full-rank SVD and freezing one singular basis confines every update to the pretrained column space, and already outperforms unconstrained Full FT at the same parameter count.</p>
+    <p>To make this practical, <b>FuRA</b> (<b>Fu</b>ll-<b>R</b>ank <b>A</b>daptation) factorizes \(\mathbf W\) with a block tensor-train decomposition \(\mathbf W=\mathbf L\,\mathbf S\,\mathbf R\): the large core \(\mathbf L\) is frozen at the pretrained block-wise SVD basis, and only the small core \(\mathbf R\) and per-block singular values \(\mathbf S\) are trained. One design choice gives full-rank preconditioning, full-rank update capacity, and LoRA-level parameter, time and memory cost. The 4-bit QFuRA also outperforms QLoRA.</p>
+  </section>
+
+  <section id="method">
+    <h2>Method</h2>
+    <figure>
+      <div class="fig"><img src="static/method.png" alt="Full FT trains the dense W; FuRA splits W into column blocks W_k = L_k S_k R_k, freezes L and trains S and R, then merges back to a dense W' for inference" width="1335" height="515"></div>
+      <figcaption>Each linear layer is losslessly re-expressed as \(\mathbf W_k=\mathbf L_k\mathbf S_k\mathbf R_k\) via the full-rank SVD of each column block. \(\mathbf L\) is frozen; \(\mathbf S,\mathbf R\) are trained; cores merge back into one dense matrix after training (no inference overhead).</figcaption>
+    </figure>
+    <h3>Why it works</h3>
+    <p>One gradient step on block \(k\) gives an effective update that is <em>not</em> plain SGD on \(\mathbf W\):</p>
+    <div class="eq">$$\Delta\mathbf W_k=-\eta\,\underbrace{\mathbf U_k\,\mathrm{diag}(\mathbf S_k)^2\,\mathbf U_k^{\top}}_{\text{spectral preconditioner}}\,\mathbf g\mathbf x_k^{\top}\;+\;\mathbf U_k\,\mathrm{diag}(\Delta\mathbf S_k)\,\mathbf V_k^{\top}$$</div>
+    <ul class="pts">
+      <li><b>Column-space projection.</b> \(\mathbf U_k\mathbf U_k^\top\) keeps every update inside the pretrained output subspace of that block.</li>
+      <li><b>Singular-value preconditioning.</b> \(\sigma^2\) scaling amplifies high-signal directions and damps the rest; trainable \(\mathbf S\) decouples magnitude from direction.</li>
+      <li><b>Full-rank capacity.</b> Across blocks the subspaces span \(\mathrm{col}(\mathbf W)\), so \(\mathrm{rank}(\Delta\mathbf W)\) is uncapped — no rank to tune.</li>
+      <li><b>Cheap.</b> ~\(d^{3/2}\) trainable parameters per layer (1.46% on LLaMA-3-8B); forward is one dense GEMM plus one batched GEMM.</li>
+    </ul>
+    <h3>Motivation: what Full FT does implicitly</h3>
+    <figure>
+      <div class="fig"><img src="static/observation.png" alt="(a) Full FT gradients are near the random baseline in col(U) while the weight stays at 0.9996. (b) Singular values barely change; singular vectors rotate broadly. (c) SVD FT beats Full FT on target and source accuracy" loading="lazy" width="1680" height="580"></div>
+      <figcaption>LLaMA-3-8B on Math-10K. (a) Gradients are spectrally diffuse, yet the fine-tuned weight stays in the pretrained column space. (b) Few singular values move; singular vectors rotate. (c) Enforcing this explicitly (SVD FT: freeze \(\mathbf U\)) beats Full FT on the target task and reduces forgetting on the source task.</figcaption>
+    </figure>
+    <figure>
+      <div class="fig"><img src="static/analysis.png" alt="(a) FuRA update effective rank is far above LoRA and below Full FT. (b) Heatmaps of R updates. (c) FuRA gets 71.6 target and 45.5 source accuracy versus Full FT 71.2/40.6 and LoRA 70.8/39.7" loading="lazy" width="1680" height="560"></div>
+      <figcaption>(a) FuRA's update rank is far above LoRA's. (b) Updates concentrate on selected singular directions. (c) FuRA matches Full FT on target accuracy while preserving — and improving — source-domain accuracy.</figcaption>
+    </figure>
+  </section>
+
+  <section id="results">
+    <h2>Results</h2>
+    <h3>Commonsense reasoning SFT · 8-task avg.</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Method</th><th>Trainable %</th><th>LLaMA-2-7B</th><th>LLaMA-3-8B</th></tr></thead>
+      <tbody>
+        <tr><td>Full FT</td><td>100</td><td>83.53</td><td>86.64</td></tr>
+        <tr><td>LoRA (r=64)</td><td>1.39</td><td>81.25</td><td>83.46</td></tr>
+        <tr><td>DoRA (r=64)</td><td>1.42</td><td>81.80</td><td>85.04</td></tr>
+        <tr><td>PiSSA (r=128)</td><td>1.39</td><td>82.36</td><td>85.90</td></tr>
+        <tr><td>MiLoRA (r=64)</td><td>1.39</td><td>–</td><td>84.96</td></tr>
+        <tr><td>RandLoRA (r=64)</td><td>0.33</td><td>–</td><td>83.28</td></tr>
+        <tr class="me"><td>FuRA</td><td>1.46</td><td class="best">84.41</td><td class="best">88.01</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Trainable % shown for LLaMA-3-8B (FuRA: 1.53% on LLaMA-2-7B). FuRA averaged over 3 seeds (std 0.09).</p>
+
+    <h3>Math RLVR · GRPO on Qwen3-1.7B, 50 steps</h3>
+    <div class="tw"><table>
+      <thead><tr><th>Method</th><th>MATH-500</th><th>AMC23</th><th>AIME-24</th><th>AIME-25</th></tr></thead>
+      <tbody>
+        <tr><td>Base</td><td>52.2</td><td>30.0</td><td>5.8</td><td>7.5</td></tr>
+        <tr><td>Full FT</td><td>61.5</td><td>46.7</td><td>13.2</td><td>14.6</td></tr>
+        <tr><td>LoRA</td><td>59.6</td><td>48.3</td><td>9.2</td><td>11.1</td></tr>
+        <tr><td>DoRA</td><td>62.3</td><td>45.0</td><td>13.6</td><td>14.7</td></tr>
+        <tr><td>PiSSA</td><td>49.1</td><td>30.8</td><td>2.2</td><td>4.7</td></tr>
+        <tr><td>MiLoRA</td><td>58.5</td><td>41.7</td><td>7.6</td><td>11.7</td></tr>
+        <tr><td>RandLoRA</td><td>62.2</td><td>55.0</td><td class="best">13.8</td><td class="best">18.3</td></tr>
+        <tr class="me"><td>FuRA</td><td class="best">62.5</td><td class="best">55.8</td><td class="best">13.8</td><td>13.8</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Mean over 3 seeds. AIME avg@8 at T=0.6; MATH-500/AMC23 greedy. FuRA also matches or beats Full FT on Qwen2.5-7B.</p>
+
+    <div class="grid2">
+      <div>
+        <h3>VLM instruction tuning · LLaVA-1.5-7B</h3>
+        <div class="tw"><table>
+          <thead><tr><th>Method</th><th>Params</th><th>7-task avg.</th></tr></thead>
+          <tbody>
+            <tr><td>Full FT</td><td>100%</td><td>66.5</td></tr>
+            <tr><td>LoRA</td><td>4.61%</td><td>66.9</td></tr>
+            <tr><td>DoRA</td><td>4.63%</td><td class="best">67.6</td></tr>
+            <tr class="me"><td>FuRA</td><td>1.37%</td><td class="best">67.6</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <div>
+        <h3>4-bit quantized fine-tuning</h3>
+        <div class="tw"><table>
+          <thead><tr><th>Method</th><th>LLaMA-3-8B<br>CS avg.</th><th>LLaMA-3-70B<br>GSM8K</th></tr></thead>
+          <tbody>
+            <tr><td>QLoRA</td><td>83.89</td><td>81.27</td></tr>
+            <tr><td>QDoRA</td><td>86.34</td><td>81.80</td></tr>
+            <tr class="me"><td>QFuRA</td><td class="best">87.30</td><td class="best">83.78</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="usage">
+    <h2>Quick start</h2>
+<pre><code>from fura import convert_linear_to_btt, configure_blocktt_trainability
+
+convert_linear_to_btt(
+    model,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                    "gate_proj", "up_proj", "down_proj"],
+    decomp_mode="output_one_block",   # freeze L (output subspace)
+    rank="full",
+    s_merged_to="keep_trainable",     # S as separate trainable vector
+)
+configure_blocktt_trainability(model, train_position="small")  # train R + S</code></pre>
+    <p class="note">Reproduction scripts for all four tracks (commonsense SFT, math RL, LLaVA, QFuRA) are in the <a href="https://github.com/yequanzhao/FuRA">repository</a>.</p>
+  </section>
+
+  <section id="bibtex">
+    <h2>BibTeX</h2>
+<pre><button class="copy" type="button">Copy</button><code id="bib">@inproceedings{zhao2026fura,
+  title     = {{FuRA}: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning},
+  author    = {Zhao, Yequan and Zhang, Ruijie and Tan, Liyan and Moran, Niall and Qin, Tong and Zhang, Zheng},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2026}
+}</code></pre>
+  </section>
+</main>
+
+<footer><div class="wrap">Supported by an Amazon gift fund. · <a href="https://yequanzhao.github.io/">Yequan Zhao</a></div></footer>
+
+<script>
+document.querySelector('.copy').addEventListener('click',function(e){
+  var b=e.currentTarget, t=document.getElementById('bib').textContent;
+  try{navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})}catch(_){}
+});
+</script>
+</body>
+</html>
