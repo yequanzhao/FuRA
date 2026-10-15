@@ -1,7 +1,21 @@
 # FuRA: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning
 
+**NeurIPS 2026** · [Project page](https://yequanzhao.github.io/FuRA/) · [Paper (arXiv)](https://arxiv.org/abs/2605.22869)
+
+[Yequan Zhao](https://yequanzhao.github.io/)<sup>1</sup>, Ruijie Zhang<sup>1</sup>, Liyan Tan<sup>1</sup>, Niall Moran<sup>2</sup>, Tong Qin<sup>2</sup>, [Zheng Zhang](https://web.ece.ucsb.edu/~zhengzhang/)<sup>1</sup>
+<sup>1</sup>UC Santa Barbara · <sup>2</sup>Amazon Lab126
+
+![FuRA overview](https://yequanzhao.github.io/FuRA/static/method.png)
+
+**TL;DR** FuRA freezes each layer's pretrained block-wise SVD basis `L` and
+trains only the small core `R` and singular values `S`. Updates are full-rank
+and spectrally preconditioned at LoRA-level memory and step time. On
+LLaMA-3-8B commonsense SFT it reaches 88.01 avg. (+1.37 over Full FT, +4.55
+over LoRA) with 1.46% trainable parameters; it also beats Full FT on math RLVR
+and VLM instruction tuning, and 4-bit QFuRA beats QLoRA.
+
 This repository contains the reference implementation for **FuRA**, the
-parameter-efficient fine-tuning method introduced in our submission. It
+parameter-efficient fine-tuning method introduced in our NeurIPS 2026 paper. It
 provides everything needed to reproduce the four main empirical tracks of the
 paper:
 
@@ -238,12 +252,9 @@ configurations, reproducible benchmarks, and BF16/FP16 rounding differences.
 
 - **Source of truth for FuRA layer code is `fura/`.** Each track imports from
   there; do not edit a copy inside a track directory.
-- **Anonymity.** Author names, institutional emails, WandB usernames, personal
-  paths, and personal HuggingFace Hub IDs have been removed from this release.
-  The third-party `LICENSE` files preserved inside `vlm/`, `vlm/peft/`, and
-  `commonsense/LLM-Adapters/` carry the **upstream** authors' attribution as
-  required by Apache-2.0 / MIT. They identify the libraries we built on, not
-  the authors of this submission.
+- **Third-party code.** The `LICENSE` files preserved inside `vlm/`,
+  `vlm/peft/`, and `commonsense/LLM-Adapters/` carry the **upstream** authors'
+  attribution as required by Apache-2.0 / MIT.
 - **Datasets.** The LLM-Adapters commonsense data and the LLaVA-v1.5 mixture
   are not vendored in this repository (~250 MB and several GB respectively).
   Follow the `SETUP.md` files and Section 3 above.
@@ -256,3 +267,16 @@ The new code introduced by this release is provided under the Apache-2.0
 license. Vendored third-party components (LLaVA, the DoRA-patched PEFT fork,
 the LLM-Adapters evaluation harness) retain the licenses shipped in their
 upstream repositories — see the `LICENSE` files inside each subdirectory.
+
+---
+
+## 9. Citation
+
+```bibtex
+@inproceedings{zhao2026fura,
+  title     = {{FuRA}: Full-Rank Parameter-Efficient Fine-Tuning with Spectral Preconditioning},
+  author    = {Zhao, Yequan and Zhang, Ruijie and Tan, Liyan and Moran, Niall and Qin, Tong and Zhang, Zheng},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2026}
+}
+```
