@@ -62,17 +62,30 @@ section{padding-top:44px}
 h2{font-family:var(--f-display);font-weight:600;font-size:1.5rem;color:var(--navy);margin:0 0 14px}
 h3{font-size:.8rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:26px 0 10px}
 p{margin:0 0 12px}
-.tldr{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:6px;padding:16px 20px;font-size:1.05rem}
-.tldr b:first-child{font-family:var(--f-mono);font-size:.8rem;letter-spacing:.06em;color:var(--gold);margin-right:6px}
 figure{margin:18px 0 6px}
 .fig{background:#fff;border:1px solid var(--line);border-radius:6px;padding:14px}
-.fig img.rl{max-width:700px;margin:0 auto}
+.fig img.rl{max-width:min(100%,700px);margin:0 auto}
 .fig .fl{max-width:700px;margin:6px auto 4px;font-weight:600;font-size:.9rem;color:#15202e}
 .fig .fl:not(:first-child){margin-top:18px}
 figcaption{color:var(--muted);font-size:.88rem;margin-top:8px;line-height:1.5}
 ul.pts{padding-left:1.1em;margin:0 0 12px}
 ul.pts li{margin-bottom:6px}
 .eq{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 12px;overflow-x:auto;margin:14px 0}
+
+/* key claims + takeaways */
+.pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:8px;overflow:hidden}
+.pillar{padding:16px 20px 18px;border-left:1px solid var(--line)}
+.pillar:first-child{border-left:0}
+@media (max-width:640px){.pillars{grid-template-columns:1fr}.pillar{border-left:0;border-top:1px solid var(--line)}.pillar:first-child{border-top:0}}
+.pillar .k{display:block;font-family:var(--f-mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:4px}
+.pillar .big{display:block;font-family:var(--f-display);font-weight:600;font-size:1.45rem;line-height:1.2;color:var(--navy)}
+.pillar .sub{display:block;color:var(--muted);font-size:.86rem;line-height:1.45;margin-top:6px}
+.kick{display:block;font-family:var(--f-mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);margin-bottom:2px}
+.take{margin:20px 0 10px;background:var(--gold-soft);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:6px;padding:14px 18px 15px}
+.take .lbl{display:block;font-family:var(--f-mono);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--navy);margin-bottom:5px}
+.take .main{margin:0;font-family:var(--f-display);font-weight:600;font-size:clamp(1.08rem,2.4vw,1.28rem);line-height:1.38;color:var(--ink)}
+.take .main b{color:var(--navy)}
+.take .d{margin:7px 0 0;font-size:.86rem;color:var(--muted)}
 
 /* teaser bars */
 .teaser{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
@@ -130,7 +143,11 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
 
 <main class="wrap">
   <section style="padding-top:32px">
-    <p class="tldr"><b>TL;DR</b>Freeze each layer's pretrained block-wise SVD basis and train only a small core plus singular values. The update stays <b>full-rank</b>, is <b>spectrally preconditioned</b>, and costs the same as <b>LoRA</b> — yet beats Full FT on SFT, math RLVR and VLM tuning.</p>
+    <div class="pillars" aria-label="FuRA in three claims">
+      <div class="pillar"><span class="k">Cost</span><span class="big">LoRA-level cost</span><span class="sub">≈1.5% trainable params · 22.7 GB vs 76.9 GB for Full FT · LoRA step time</span></div>
+      <div class="pillar"><span class="k">Capacity</span><span class="big">Full-rank update</span><span class="sub">No rank to tune; every update is spectrally preconditioned in the pretrained basis</span></div>
+      <div class="pillar"><span class="k">Accuracy</span><span class="big">Full-FT accuracy</span><span class="sub">…and above it: beats Full FT on SFT, math RLVR and VLM tuning</span></div>
+    </div>
 
     <div class="teaser" aria-label="LLaMA-3-8B commonsense SFT: accuracy, step time, memory">
       <div class="card"><h4>Avg. accuracy ↑ <span>(%)</span></h4>
@@ -158,12 +175,28 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
     <p>To make this practical, <b>FuRA</b> (<b>Fu</b>ll-<b>R</b>ank <b>A</b>daptation) factorizes \(\mathbf W\) with a block tensor-train decomposition \(\mathbf W=\mathbf L\,\mathbf S\,\mathbf R\): the large core \(\mathbf L\) is frozen at the pretrained block-wise SVD basis, and only the small core \(\mathbf R\) and per-block singular values \(\mathbf S\) are trained. One design choice gives full-rank preconditioning, full-rank update capacity, and LoRA-level parameter, time and memory cost. The 4-bit QFuRA also outperforms QLoRA.</p>
   </section>
 
+  <section id="motivation">
+    <span class="kick">Motivation</span>
+    <h2>What Full FT does implicitly</h2>
+    <figure>
+      <div class="fig"><img src="static/motivation.png" alt="Left: during Full FT the fine-tuned weight keeps 0.9996 of its energy in col(U) while the gradient is at the random baseline. Right: freezing U (SVD FT) gets 72.0 target and 47.7 source accuracy versus Full FT 71.2 and 40.6; pretrained source accuracy is 41.3" loading="lazy" width="1840" height="720"></div>
+      <figcaption>Full FT on LLaMA-3-8B, Math-10K. Left: the gradient's energy in the pretrained column space \(\mathrm{col}(\mathbf U)\) is no better than random, yet the fine-tuned weight stays there (0.9996). Right: enforcing this explicitly — freeze \(\mathbf U\), train \(\Sigma,\mathbf V\) (SVD FT) — learns the target task better and forgets less on the source task, ending above the pretrained model.</figcaption>
+    </figure>
+    <div class="take"><span class="lbl">Takeaway 1 — Key insight</span>
+      <p class="main">Freezing \(\mathbf U\) <b>learns better</b> and <b>forgets less</b> than Full FT.</p>
+      <p class="d">Same parameter count. Math-10K target 72.0 vs 71.2; commonsense source 47.7 vs 40.6 (LLaMA-3-8B).</p></div>
+  </section>
+
   <section id="method">
-    <h2>Method</h2>
+    <span class="kick">Method</span>
+    <h2>FuRA: Full-Rank Adaptation</h2>
     <figure>
       <div class="fig"><picture><source media="(max-width:640px)" srcset="static/method_stack.png" width="1000" height="905"><img src="static/method.png" alt="Step 1: each column block W_k of W is losslessly SVD-factored into L_k (frozen), S_k and R_k (trained). Step 2: training is one frozen dense MVM plus a trainable batched matmul over SR. Step 3: L and S'R' merge back into a dense W'" width="2000" height="471"></picture></div>
       <figcaption>① Each column block is losslessly re-expressed by its full-rank SVD, \(\mathbf W_k=\mathbf L_k\,\mathrm{diag}(\mathbf S_k)\,\mathbf R_k\): \(\mathbf L\) is frozen, \(\mathbf S,\mathbf R\) are trained. ② The forward pass is one frozen dense MVM plus one small trainable BMM (≈1.5% parameters). ③ After training the cores merge back into a dense \(\mathbf W'\): zero inference overhead.</figcaption>
     </figure>
+    <div class="take"><span class="lbl">Takeaway 2 — Method</span>
+      <p class="main">Block-wise SVD → <b>lossless, full-rank update</b> with only <b>≈1.5% trainable parameters</b>.</p>
+      <p class="d">Freeze \(\mathbf L\), train \(\mathbf S,\mathbf R\) · LoRA-level memory and step time · merges back to a dense \(\mathbf W'\): zero inference overhead.</p></div>
     <h3>Why it works</h3>
     <p>One gradient step on block \(k\) gives an effective update that is <em>not</em> plain SGD on \(\mathbf W\):</p>
     <div class="eq">$$\Delta\mathbf W_k=-\eta\,\underbrace{\mathbf U_k\,\mathrm{diag}(\mathbf S_k)^2\,\mathbf U_k^{\top}}_{\text{spectral preconditioner}}\,\mathbf g\mathbf x_k^{\top}\;+\;\mathbf U_k\,\mathrm{diag}(\Delta\mathbf S_k)\,\mathbf V_k^{\top}$$</div>
@@ -173,11 +206,6 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
       <li><b>Full-rank capacity.</b> Across blocks the subspaces span \(\mathrm{col}(\mathbf W)\), so \(\mathrm{rank}(\Delta\mathbf W)\) is uncapped — no rank to tune.</li>
       <li><b>Cheap.</b> ~\(d^{3/2}\) trainable parameters per layer (1.46% on LLaMA-3-8B); forward is one dense GEMM plus one batched GEMM.</li>
     </ul>
-    <h3>Motivation: what Full FT does implicitly</h3>
-    <figure>
-      <div class="fig"><img src="static/motivation.png" alt="Left: during Full FT the fine-tuned weight keeps 0.9996 of its energy in col(U) while the gradient is at the random baseline. Right: freezing U (SVD FT) gets 72.0 target and 47.7 source accuracy versus Full FT 71.2 and 40.6; pretrained source accuracy is 41.3" loading="lazy" width="1840" height="720"></div>
-      <figcaption>Full FT on LLaMA-3-8B, Math-10K. Left: the gradient's energy in the pretrained column space \(\mathrm{col}(\mathbf U)\) is no better than random, yet the fine-tuned weight stays there (0.9996). Right: enforcing this explicitly — freeze \(\mathbf U\), train \(\Sigma,\mathbf V\) (SVD FT) — learns the target task better and forgets less on the source task, ending above the pretrained model.</figcaption>
-    </figure>
     <figure>
       <div class="fig"><img src="static/analysis.png" alt="(a) FuRA update effective rank is far above LoRA and below Full FT. (b) Heatmaps of R updates. (c) FuRA gets 71.6 target and 45.5 source accuracy versus Full FT 71.2/40.6 and LoRA 70.8/39.7" loading="lazy" width="1680" height="560"></div>
       <figcaption>(a) FuRA's update rank is far above LoRA's. (b) Updates concentrate on selected singular directions. (c) FuRA matches Full FT on target accuracy while preserving — and improving — source-domain accuracy.</figcaption>
@@ -185,11 +213,15 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
   </section>
 
   <section id="results">
+    <span class="kick">Experiments</span>
     <h2>Results</h2>
     <figure>
       <div class="fig"><img src="static/results_delta.png" alt="Accuracy gain over Full FT: FuRA +1.4 (SFT, LLaMA-3-8B), +1.0 (RLVR, Qwen3-1.7B), +1.1 (VLM, LLaVA-1.5-7B); LoRA -3.2, -1.9, +0.4. Over QLoRA on 4-bit LLaMA-3-70B, QFuRA +2.5" loading="lazy" width="1840" height="921"></div>
       <figcaption>Accuracy gain over Full FT (solid line) across SFT, RLVR and VLM tuning; for 4-bit LLaMA-3-70B the baseline is QLoRA (dashed), and FuRA is QFuRA.</figcaption>
     </figure>
+    <div class="take"><span class="lbl">Takeaway 3 — Experiments</span>
+      <p class="main"><b>Better than Full FT</b> on SFT, RLVR, VLM and 4-bit — and <b>2.5–3.3× faster convergence</b> in RLVR.</p>
+      <p class="d">+1.4 LLaMA-3-8B SFT · +1.0 Qwen3-1.7B RLVR · +1.1 LLaVA-1.5-7B · +2.5 over QLoRA on 4-bit LLaMA-3-70B · <a href="#rl-curves">convergence curves ↓</a></p></div>
     <h3>Commonsense reasoning SFT · 8-task avg.</h3>
     <div class="tw"><table>
       <thead><tr><th>Method</th><th>Trainable %</th><th>LLaMA-2-7B</th><th>LLaMA-3-8B</th></tr></thead>
@@ -220,7 +252,7 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
       </tbody>
     </table></div>
     <p class="note">Mean over 3 seeds. AIME avg@8 at T=0.6; MATH-500/AMC23 greedy. FuRA also matches or beats Full FT on Qwen2.5-7B.</p>
-    <figure>
+    <figure id="rl-curves">
       <div class="fig">
         <p class="fl">Qwen3-1.7B</p>
         <img class="rl" src="static/rl_qwen3_1p7b.png" alt="GRPO on Qwen3-1.7B: FuRA (lr 1e-4) reaches the best Full FT validation accuracy by step 10, versus step 25 for Full FT: 2.5x fewer updates" loading="lazy" width="1840" height="1062">
