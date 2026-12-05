@@ -66,6 +66,9 @@ p{margin:0 0 12px}
 .tldr b:first-child{font-family:var(--f-mono);font-size:.8rem;letter-spacing:.06em;color:var(--gold);margin-right:6px}
 figure{margin:18px 0 6px}
 .fig{background:#fff;border:1px solid var(--line);border-radius:6px;padding:14px}
+.fig img.rl{max-width:700px;margin:0 auto}
+.fig .fl{max-width:700px;margin:6px auto 4px;font-weight:600;font-size:.9rem;color:#15202e}
+.fig .fl:not(:first-child){margin-top:18px}
 figcaption{color:var(--muted);font-size:.88rem;margin-top:8px;line-height:1.5}
 ul.pts{padding-left:1.1em;margin:0 0 12px}
 ul.pts li{margin-bottom:6px}
@@ -158,8 +161,8 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
   <section id="method">
     <h2>Method</h2>
     <figure>
-      <div class="fig"><img src="static/method.png" alt="Full FT trains the dense W; FuRA splits W into column blocks W_k = L_k S_k R_k, freezes L and trains S and R, then merges back to a dense W' for inference" width="1335" height="515"></div>
-      <figcaption>Each linear layer is losslessly re-expressed as \(\mathbf W_k=\mathbf L_k\mathbf S_k\mathbf R_k\) via the full-rank SVD of each column block. \(\mathbf L\) is frozen; \(\mathbf S,\mathbf R\) are trained; cores merge back into one dense matrix after training (no inference overhead).</figcaption>
+      <div class="fig"><picture><source media="(max-width:640px)" srcset="static/method_stack.png" width="1000" height="905"><img src="static/method.png" alt="Step 1: each column block W_k of W is losslessly SVD-factored into L_k (frozen), S_k and R_k (trained). Step 2: training is one frozen dense MVM plus a trainable batched matmul over SR. Step 3: L and S'R' merge back into a dense W'" width="2000" height="471"></picture></div>
+      <figcaption>① Each column block is losslessly re-expressed by its full-rank SVD, \(\mathbf W_k=\mathbf L_k\,\mathrm{diag}(\mathbf S_k)\,\mathbf R_k\): \(\mathbf L\) is frozen, \(\mathbf S,\mathbf R\) are trained. ② The forward pass is one frozen dense MVM plus one small trainable BMM (≈1.5% parameters). ③ After training the cores merge back into a dense \(\mathbf W'\): zero inference overhead.</figcaption>
     </figure>
     <h3>Why it works</h3>
     <p>One gradient step on block \(k\) gives an effective update that is <em>not</em> plain SGD on \(\mathbf W\):</p>
@@ -172,8 +175,8 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
     </ul>
     <h3>Motivation: what Full FT does implicitly</h3>
     <figure>
-      <div class="fig"><img src="static/observation.png" alt="(a) Full FT gradients are near the random baseline in col(U) while the weight stays at 0.9996. (b) Singular values barely change; singular vectors rotate broadly. (c) SVD FT beats Full FT on target and source accuracy" loading="lazy" width="1680" height="580"></div>
-      <figcaption>LLaMA-3-8B on Math-10K. (a) Gradients are spectrally diffuse, yet the fine-tuned weight stays in the pretrained column space. (b) Few singular values move; singular vectors rotate. (c) Enforcing this explicitly (SVD FT: freeze \(\mathbf U\)) beats Full FT on the target task and reduces forgetting on the source task.</figcaption>
+      <div class="fig"><img src="static/motivation.png" alt="Left: during Full FT the fine-tuned weight keeps 0.9996 of its energy in col(U) while the gradient is at the random baseline. Right: freezing U (SVD FT) gets 72.0 target and 47.7 source accuracy versus Full FT 71.2 and 40.6; pretrained source accuracy is 41.3" loading="lazy" width="1840" height="720"></div>
+      <figcaption>Full FT on LLaMA-3-8B, Math-10K. Left: the gradient's energy in the pretrained column space \(\mathrm{col}(\mathbf U)\) is no better than random, yet the fine-tuned weight stays there (0.9996). Right: enforcing this explicitly — freeze \(\mathbf U\), train \(\Sigma,\mathbf V\) (SVD FT) — learns the target task better and forgets less on the source task, ending above the pretrained model.</figcaption>
     </figure>
     <figure>
       <div class="fig"><img src="static/analysis.png" alt="(a) FuRA update effective rank is far above LoRA and below Full FT. (b) Heatmaps of R updates. (c) FuRA gets 71.6 target and 45.5 source accuracy versus Full FT 71.2/40.6 and LoRA 70.8/39.7" loading="lazy" width="1680" height="560"></div>
@@ -183,6 +186,10 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
 
   <section id="results">
     <h2>Results</h2>
+    <figure>
+      <div class="fig"><img src="static/results_delta.png" alt="Accuracy gain over Full FT: FuRA +1.4 (SFT, LLaMA-3-8B), +1.0 (RLVR, Qwen3-1.7B), +1.1 (VLM, LLaVA-1.5-7B); LoRA -3.2, -1.9, +0.4. Over QLoRA on 4-bit LLaMA-3-70B, QFuRA +2.5" loading="lazy" width="1840" height="921"></div>
+      <figcaption>Accuracy gain over Full FT (solid line) across SFT, RLVR and VLM tuning; for 4-bit LLaMA-3-70B the baseline is QLoRA (dashed), and FuRA is QFuRA.</figcaption>
+    </figure>
     <h3>Commonsense reasoning SFT · 8-task avg.</h3>
     <div class="tw"><table>
       <thead><tr><th>Method</th><th>Trainable %</th><th>LLaMA-2-7B</th><th>LLaMA-3-8B</th></tr></thead>
@@ -213,6 +220,15 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;padd
       </tbody>
     </table></div>
     <p class="note">Mean over 3 seeds. AIME avg@8 at T=0.6; MATH-500/AMC23 greedy. FuRA also matches or beats Full FT on Qwen2.5-7B.</p>
+    <figure>
+      <div class="fig">
+        <p class="fl">Qwen3-1.7B</p>
+        <img class="rl" src="static/rl_qwen3_1p7b.png" alt="GRPO on Qwen3-1.7B: FuRA (lr 1e-4) reaches the best Full FT validation accuracy by step 10, versus step 25 for Full FT: 2.5x fewer updates" loading="lazy" width="1840" height="1062">
+        <p class="fl">Qwen2.5-7B</p>
+        <img class="rl" src="static/rl_qwen2p5_7b.png" alt="GRPO on Qwen2.5-7B: FuRA (lr 3e-5) reaches the best Full FT validation accuracy about 3.3x earlier and keeps improving above it" loading="lazy" width="1840" height="1062">
+      </div>
+      <figcaption>GRPO validation accuracy. The dotted line is the best accuracy over a Full FT learning-rate sweep; FuRA reaches it with 2.5× (Qwen3-1.7B) and 3.3× (Qwen2.5-7B) fewer updates.</figcaption>
+    </figure>
 
     <div class="grid2">
       <div>
